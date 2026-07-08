@@ -1,0 +1,17 @@
+{
+  "name": "rn-action-sheet",
+  "version": "0.1.0",
+  "description": "Apple Pay-style async action sheet for React Native",
+  "main": "src/index.ts",
+  "peerDependencies": {
+    "react": ">=18.0.0",
+    "react-native": ">=0.73.0",
+    "react-native-reanimated": ">=3.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.0.0",
+    "typescript": "^5.0.0"
+  },
+  "keywords": ["react-native", "action-sheet", "bottom-sheet", "modal"],
+  "license": "MIT"
+}
