@@ -1,5 +1,5 @@
 // src/ActionButton.tsx
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   StyleSheet,
@@ -9,6 +9,7 @@ import {
 } from 'react-native'
 import Animated, {
   interpolateColor,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
@@ -22,6 +23,7 @@ type Phase = 'idle' | 'loading' | 'success' | 'error'
 
 interface Props {
   button: ActionSheetButton
+  visible: boolean
   locked: boolean
   onStart: () => void
   onSuccess: () => void
@@ -32,19 +34,50 @@ interface Props {
 }
 
 export function ActionButton({
-  button, locked, onStart, onSuccess, onError, onCancel, resolvedTheme, showDivider,
+  button, visible, locked, onStart, onSuccess, onError, onCancel, resolvedTheme, showDivider,
 }: Props) {
   const [phase, setPhase] = useState<Phase>('idle')
+  const dismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const successProgress  = useSharedValue(0)
-  const checkmarkScale   = useSharedValue(0)
-  const checkmarkOpacity = useSharedValue(0)
-  const textOpacity      = useSharedValue(1)
-  const shakeX           = useSharedValue(0)
+  const successProgress   = useSharedValue(0)
+  const checkmarkScale    = useSharedValue(0)
+  const checkmarkOpacity  = useSharedValue(0)
+  const textOpacity       = useSharedValue(1)
+  const shakeX            = useSharedValue(0)
+  const buttonOpacityAnim = useSharedValue(1)
 
   const isCancel      = button.style === 'cancel'
   const isDestructive = button.style === 'destructive'
   const isLoading     = phase === 'loading'
+
+  // Reset all state and animations when the sheet closes
+  useEffect(() => {
+    if (!visible) {
+      setPhase('idle')
+      successProgress.value  = 0
+      checkmarkScale.value   = 0
+      checkmarkOpacity.value = 0
+      textOpacity.value      = 1
+      shakeX.value           = 0
+      buttonOpacityAnim.value = 1
+      if (dismissTimer.current) {
+        clearTimeout(dismissTimer.current)
+        dismissTimer.current = null
+      }
+    }
+  }, [visible])
+
+  // Animate button opacity smoothly when locked state changes
+  useEffect(() => {
+    buttonOpacityAnim.value = withTiming(locked && !isLoading ? 0.4 : 1, { duration: 150 })
+  }, [locked, isLoading])
+
+  // Clear pending dismiss timer on unmount
+  useEffect(() => {
+    return () => {
+      if (dismissTimer.current) clearTimeout(dismissTimer.current)
+    }
+  }, [])
 
   const bgStyle = useAnimatedStyle(() => ({
     backgroundColor: isCancel
@@ -60,6 +93,10 @@ export function ActionButton({
     transform: [{ translateX: shakeX.value }],
   }))
 
+  const opacityStyle = useAnimatedStyle(() => ({
+    opacity: buttonOpacityAnim.value,
+  }))
+
   const textStyle = useAnimatedStyle(() => ({
     opacity: textOpacity.value,
   }))
@@ -69,17 +106,24 @@ export function ActionButton({
     opacity: checkmarkOpacity.value,
   }))
 
-  const textColor: string     = isDestructive ? resolvedTheme.destructiveColor : resolvedTheme.defaultButtonText
+  const textColor: string         = isDestructive ? resolvedTheme.destructiveColor : resolvedTheme.defaultButtonText
   const fontWeight: '400' | '600' = isCancel ? '600' : '400'
-  // Active (loading) button stays full opacity; all others dim when sheet is locked
-  const buttonOpacity = locked && !isLoading ? 0.4 : 1
 
   async function handlePress() {
     if (isCancel) {
       onCancel()
       return
     }
-    if (!button.action || locked || phase !== 'idle') return
+    if (!button.action) {
+      if (__DEV__) {
+        console.warn(
+          `ActionSheet: button "${button.title}" (style: "${button.style ?? 'default'}") ` +
+          `has no action. Provide an action or use style: 'cancel'.`,
+        )
+      }
+      return
+    }
+    if (locked || phase !== 'idle') return
 
     onStart()
     setPhase('loading')
@@ -92,8 +136,12 @@ export function ActionButton({
       checkmarkScale.value   = withSpring(1, { damping: 12, stiffness: 180 })
       checkmarkOpacity.value = withTiming(1, { duration: 150 })
       setPhase('success')
-      setTimeout(onSuccess, SUCCESS_DELAY_MS)
+      dismissTimer.current = setTimeout(onSuccess, SUCCESS_DELAY_MS)
     } catch (err: unknown) {
+      // Set 'error' phase to block re-entry during the shake animation.
+      // runOnJS resets to 'idle' once the last shake step completes (~350ms).
+      setPhase('error')
+      textOpacity.value = withTiming(1, { duration: 100 })
       shakeX.value = withSequence(
         withTiming(-8, { duration: 50 }),
         withTiming( 8, { duration: 50 }),
@@ -101,13 +149,14 @@ export function ActionButton({
         withTiming( 6, { duration: 50 }),
         withTiming(-3, { duration: 50 }),
         withTiming( 3, { duration: 50 }),
-        withTiming( 0, { duration: 50 }),
+        withTiming( 0, { duration: 50 }, (finished) => {
+          'worklet'
+          if (finished) runOnJS(setPhase)('idle')
+        }),
       )
-      textOpacity.value = withTiming(1, { duration: 100 })
-      setPhase('idle')
       const message =
-        err instanceof Error && err.message
-          ? err.message
+        err instanceof Error
+          ? (err.message || 'Something went wrong. Please try again.')
           : 'Something went wrong. Please try again.'
       onError(message)
     }
@@ -118,7 +167,7 @@ export function ActionButton({
       {showDivider && (
         <View style={[styles.divider, { backgroundColor: resolvedTheme.dividerColor }]} />
       )}
-      <Animated.View style={[shakeStyle, { opacity: buttonOpacity }]}>
+      <Animated.View style={[shakeStyle, opacityStyle]}>
         <TouchableOpacity
           onPress={handlePress}
           disabled={locked && !isLoading}

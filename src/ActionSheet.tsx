@@ -1,5 +1,5 @@
 // src/ActionSheet.tsx
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
   Modal,
   StyleSheet,
@@ -33,6 +33,15 @@ export function ActionSheet({
   const errorOpacity = useSharedValue(0)
   const errorStyle   = useAnimatedStyle(() => ({ opacity: errorOpacity.value }))
 
+  // Reset all sheet-level state when the sheet closes
+  useEffect(() => {
+    if (!visible) {
+      setLocked(false)
+      setErrorMessage('')
+      errorOpacity.value = 0
+    }
+  }, [visible])
+
   const allButtons: ActionSheetButton[] = showCancel
     ? [...buttons, { title: 'Cancel', style: 'cancel' }]
     : buttons
@@ -56,7 +65,12 @@ export function ActionSheet({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={() => { if (!locked) onDismiss() }}
+    >
       <View style={styles.overlay}>
         {/* Backdrop — locked during action */}
         <TouchableOpacity
@@ -90,6 +104,7 @@ export function ActionSheet({
               <ActionButton
                 key={`${btn.title}-${index}`}
                 button={btn}
+                visible={visible}
                 locked={locked}
                 onStart={handleStart}
                 onSuccess={handleSuccess}
