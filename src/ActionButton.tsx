@@ -67,10 +67,11 @@ export function ActionButton({
     }
   }, [visible])
 
-  // Animate button opacity smoothly when locked state changes
+  // Animate button opacity smoothly when locked state changes.
+  // Use phase === 'idle' so success and loading buttons stay at full opacity during their animations.
   useEffect(() => {
-    buttonOpacityAnim.value = withTiming(locked && !isLoading ? 0.4 : 1, { duration: 150 })
-  }, [locked, isLoading])
+    buttonOpacityAnim.value = withTiming(locked && phase === 'idle' ? 0.4 : 1, { duration: 150 })
+  }, [locked, phase])
 
   // Clear pending dismiss timer on unmount
   useEffect(() => {
